@@ -1,0 +1,34 @@
+#include <stdio.h>
+
+int main()
+{
+    int block[50], next[50];
+    int n, i;
+
+    printf("Enter number of blocks: ");
+    scanf("%d", &n);
+
+    printf("Enter block numbers: ");
+
+    for(i = 0; i < n; i++)
+    {
+        scanf("%d", &block[i]);
+        next[block[i]] = -1;
+    }
+
+    for(i = 0; i < n-1; i++)
+    {
+        next[block[i]] = block[i+1];
+    }
+
+    printf("Linked Allocation:\n");
+
+    for(i = 0; i < n; i++)
+    {
+        printf("%d -> ", block[i]);
+    }
+
+    printf("END");
+
+    return 0;
+}
