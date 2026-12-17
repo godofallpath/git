@@ -1,0 +1,106 @@
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define FIFO_PATH "/tmp/ipc_reader_writer_fifo"
+#define BUF_SIZE 256
+
+static void writer_process(const char *fifo_path) {
+    int fd = open(fifo_path, O_WRONLY);
+    if (fd == -1) {
+        perror("writer: open");
+        exit(EXIT_FAILURE);
+    }
+
+    const char *messages[] = {
+        "Hello from the writer process!",
+        "Data is flowing through a named pipe (FIFO).",
+        "Goodbye!"
+    };
+    size_t count = sizeof(messages) / sizeof(messages[0]);
+
+    for (size_t i = 0; i < count; i++) {
+        size_t len = strlen(messages[i]) + 1; /* include null terminator */
+        ssize_t written = write(fd, messages[i], len);
+        if (written == -1) {
+            perror("writer: write");
+            close(fd);
+            exit(EXIT_FAILURE);
+        }
+        printf("[Writer] Sent (%zd bytes): %s\n", written, messages[i]);
+        sleep(1);
+    }
+
+    if (close(fd) == -1) {
+        perror("writer: close");
+        exit(EXIT_FAILURE);
+    }
+    printf("[Writer] Closed FIFO and exiting.\n");
+    exit(EXIT_SUCCESS);
+}
+
+static void reader_process(const char *fifo_path) {
+    int fd = open(fifo_path, O_RDONLY);
+    if (fd == -1) {
+        perror("reader: open");
+        exit(EXIT_FAILURE);
+    }
+
+    char buf[BUF_SIZE];
+    ssize_t bytes_read;
+
+    while ((bytes_read = read(fd, buf, sizeof(buf) - 1)) > 0) {
+        buf[bytes_read] = '\0';
+        printf("[Reader] Received (%zd bytes): %s\n", bytes_read, buf);
+    }
+
+    if (bytes_read == -1) {
+        perror("reader: read");
+        close(fd);
+        exit(EXIT_FAILURE);
+    }
+
+    /* read() returning 0 indicates EOF (all writers closed the FIFO) */
+    if (close(fd) == -1) {
+        perror("reader: close");
+        exit(EXIT_FAILURE);
+    }
+    printf("[Reader] Reached EOF, closed FIFO, and exiting.\n");
+    exit(EXIT_SUCCESS);
+}
+
+int main(void) {
+    /* Remove any stale FIFO from a previous run */
+    unlink(FIFO_PATH);
+
+    /* 1. Create the named pipe (FIFO) with rw-rw---- permissions */
+    if (mkfifo(FIFO_PATH, 0660) == -1) {
+        perror("mkfifo");
+        return EXIT_FAILURE;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("fork");
+        unlink(FIFO_PATH);
+        return EXIT_FAILURE;
+    }
+
+    if (pid == 0) {
+        /* Child acts as the reader process */
+        reader_process(FIFO_PATH);
+    } else {
+        /* Parent acts as the writer process */
+        writer_process(FIFO_PATH);
+        waitpid(pid, NULL, 0);
+        unlink(FIFO_PATH);
+    }
+
+    return EXIT_SUCCESS;
+}
